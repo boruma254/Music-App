@@ -81,7 +81,9 @@ Check the API at <http://localhost:3001/api/health>.
 4. Restart the API server.
 5. In the app, open **Settings** and press **Connect Spotify**.
 
-A new Spotify app is in development mode: only the Spotify accounts you add under **User Management** in the dashboard can connect, at most 5. Spotify's rules also limit what the app may store; see issue #8.
+A new Spotify app is in development mode: only the Spotify accounts you add under **User Management** in the dashboard can connect, at most 5.
+
+Spotify's rules require the app to delete what it got from an account when access ends. Disconnecting in Settings, or removing the app's access in Spotify, deletes that account's tokens and synced plays; the second takes effect at the next sync. See issue #8.
 
 ## Troubleshooting
 

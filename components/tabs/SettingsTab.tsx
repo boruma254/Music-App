@@ -44,6 +44,8 @@ export default function SettingsTab({
   const [spotifyConnected, setSpotifyConnected] = useState(false);
   const [spotifyLoading, setSpotifyLoading] = useState(false);
   const [spotifyMessage, setSpotifyMessage] = useState("");
+  // Disconnecting deletes the synced plays, so it asks first.
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
 
   useEffect(() => {
     const savedSettings = localStorage.getItem("musicAppSettings");
@@ -156,13 +158,14 @@ export default function SettingsTab({
     setSpotifyMessage("");
 
     try {
-      // Without this the server would keep syncing listening history.
-      await spotifyService.disconnect();
+      // The server stops syncing and deletes the plays synced from Spotify.
+      const { deletedPlays } = await spotifyService.disconnect();
 
       setSpotifyConnected(false);
+      setConfirmingDisconnect(false);
 
       setSpotifyMessage(
-        "Spotify disconnected successfully. Your saved history is kept.",
+        `Spotify disconnected successfully. ${deletedPlays === 1 ? "1 play" : `${deletedPlays} plays`} synced from Spotify ${deletedPlays === 1 ? "was" : "were"} deleted.`,
       );
     } catch (error) {
       console.error("Spotify disconnect error:", error);
@@ -294,13 +297,15 @@ export default function SettingsTab({
             </div>
 
             {spotifyConnected ? (
-              <Button
-                variant="danger"
-                onClick={handleDisconnectSpotify}
-                disabled={spotifyLoading}
-              >
-                Disconnect
-              </Button>
+              !confirmingDisconnect && (
+                <Button
+                  variant="danger"
+                  onClick={() => setConfirmingDisconnect(true)}
+                  disabled={spotifyLoading}
+                >
+                  Disconnect
+                </Button>
+              )
             ) : (
               <Button onClick={handleConnectSpotify} disabled={spotifyLoading}>
                 {spotifyLoading && (
@@ -310,6 +315,35 @@ export default function SettingsTab({
               </Button>
             )}
           </div>
+
+          {spotifyConnected && confirmingDisconnect && (
+            <div className="mt-5 rounded-lg border border-line bg-elevated p-4">
+              <p className="text-sm text-fg">
+                Disconnecting deletes every play synced from Spotify, from
+                History and the Journal. Your YouTube history and what you
+                wrote in the Journal stay.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Button
+                  variant="danger"
+                  onClick={handleDisconnectSpotify}
+                  disabled={spotifyLoading}
+                >
+                  {spotifyLoading && (
+                    <LoaderCircle className="size-4 animate-spin" />
+                  )}
+                  Disconnect and delete
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => setConfirmingDisconnect(false)}
+                  disabled={spotifyLoading}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
 
           {spotifyMessage && (
             <div

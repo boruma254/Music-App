@@ -618,13 +618,13 @@ router.post("/sync", requireAuth, async (req, res) => {
 /**
  * POST /api/spotify/disconnect
  *
- * Forgets the user's Spotify tokens and stops syncing. Listening history
- * that was already saved is kept.
+ * Forgets the user's Spotify tokens, stops syncing, and deletes the plays
+ * synced from Spotify. Returns { success, deletedPlays }.
  */
 router.post("/disconnect", requireAuth, async (req, res) => {
   try {
-    await disconnectSpotify(req.userId);
-    res.json({ success: true });
+    const { deletedPlays } = await disconnectSpotify(req.userId);
+    res.json({ success: true, deletedPlays });
   } catch (error) {
     console.error("Spotify disconnect error:", error.message);
     res.status(500).json({ error: "Failed to disconnect Spotify" });

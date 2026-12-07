@@ -59,9 +59,55 @@ async function saveSpotifyTokens(userId, tokens, { connectedAt } = {}) {
   );
 }
 
+// One sync per user at a time: the scheduler and an app open can overlap.
+const syncsInFlight = new Map();
+
+// Spotify's Developer Policy: when a user disconnects, or removes the app's
+// access in Spotify, the data the app got from their account must go. That
+// is the connection with its tokens and every play synced from Spotify.
+// YouTube plays and what the user wrote in the journal are theirs and stay.
+
+const deleteSpotifyPlays = async (userId) =>
+  (await ListeningHistory.deleteMany({ userId, source: "spotify" }))
+    .deletedCount;
+
+/** Disconnects Spotify and deletes the plays synced from it. */
 async function disconnectSpotify(userId) {
-  // Listening history already saved is kept; only the connection goes.
   await User.updateOne({ _id: userId }, { $unset: { spotify: "" } });
+
+  // A sync that read the tokens before they went could still be saving
+  // plays; let it finish so its plays are deleted too.
+  await syncsInFlight.get(String(userId))?.catch(() => {});
+
+  return { deletedPlays: await deleteSpotifyPlays(userId) };
+}
+
+const ACCESS_REMOVED =
+  "Spotify access was removed, so the plays synced from Spotify were deleted. Connect Spotify again in Settings.";
+
+/**
+ * Spotify rejected `refreshToken` (invalid_grant): the user removed the
+ * app's access. Forget the connection and delete the plays, unless the
+ * stored token has changed since it was read. Then another request has
+ * refreshed first and Spotify replaced the token: nothing was revoked.
+ */
+async function forgetRevokedAccess(userId, refreshToken) {
+  const { modifiedCount } = await User.updateOne(
+    { _id: userId, "spotify.refreshToken": refreshToken },
+    // Replaces the whole connection, tokens included, with the reason.
+    { $set: { spotify: { lastSyncError: ACCESS_REMOVED } } },
+  );
+
+  if (modifiedCount === 0) {
+    throw new SyncError(
+      "Spotify sync was interrupted. Please try again.",
+      503,
+      "retry",
+    );
+  }
+
+  await deleteSpotifyPlays(userId);
+  throw new SyncError(ACCESS_REMOVED, 409, "not_connected");
 }
 
 async function getAccessToken(user, { forceRefresh = false } = {}) {
@@ -84,9 +130,16 @@ async function getAccessToken(user, { forceRefresh = false } = {}) {
     );
   }
 
-  const tokens = await spotifyService.refreshAccessToken(
-    spotify.refreshToken,
-  );
+  let tokens;
+
+  try {
+    tokens = await spotifyService.refreshAccessToken(spotify.refreshToken);
+  } catch (err) {
+    if (err.response?.data?.error === "invalid_grant") {
+      await forgetRevokedAccess(user._id, spotify.refreshToken);
+    }
+    throw err;
+  }
 
   await saveSpotifyTokens(user._id, tokens);
 
@@ -244,29 +297,10 @@ async function runSync(userId, legacyTokens) {
       spotify: connectionStatus(user),
     };
   } catch (err) {
-    // A rejected refresh token means the user removed the app's access in
-    // Spotify. Drop the tokens so the scheduler stops retrying.
-    if (err.response?.data?.error === "invalid_grant") {
-      await User.updateOne(
-        { _id: user._id },
-        {
-          $unset: {
-            "spotify.accessToken": "",
-            "spotify.refreshToken": "",
-            "spotify.expiresAt": "",
-          },
-          $set: {
-            "spotify.lastSyncError":
-              "Spotify access was removed. Connect Spotify again in Settings.",
-          },
-        },
-      );
-
-      throw new SyncError(
-        "Spotify access was removed. Connect Spotify again in Settings.",
-        409,
-        "not_connected",
-      );
+    // Revoked access is handled where the token is refreshed (see
+    // forgetRevokedAccess); other SyncErrors carry their own message.
+    if (err instanceof SyncError) {
+      throw err;
     }
 
     await User.updateOne(
@@ -277,9 +311,6 @@ async function runSync(userId, legacyTokens) {
     throw err;
   }
 }
-
-// One sync per user at a time: the scheduler and an app open can overlap.
-const syncsInFlight = new Map();
 
 function syncSpotifyHistory(userId, legacyTokens) {
   const key = String(userId);
