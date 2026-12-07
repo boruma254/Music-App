@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowRight, CircleAlert, ListMusic } from "lucide-react";
 import { Playlist, Track } from "@/types";
 import { musicService } from "@/services/musicService";
-import { spotifyService } from "@/services/spotifyService";
+import { spotifyService, type SpotifyTrack } from "@/services/spotifyService";
 import MediaCard, { CardGrid } from "../MediaCard";
 import PlaylistDetail from "../PlaylistDetail";
 import TrackList from "../TrackList";
@@ -39,13 +39,13 @@ function greeting(date = new Date()) {
 
 // The backend returns normalized Spotify tracks:
 // { id, name, artists[], album: { name, image }, durationMs, spotifyUrl, previewUrl }
-function fromSpotifyTrack(t: any): Track {
+function fromSpotifyTrack(t: SpotifyTrack): Track {
   return {
-    id: t.id,
+    id: t.id ?? "",
     name: t.name,
     artist:
       t.artists
-        ?.map((a: any) => a.name)
+        ?.map((a) => a.name)
         .filter(Boolean)
         .join(", ") || "Unknown Artist",
     duration: Math.floor((t.durationMs || 0) / 1000),
@@ -97,7 +97,7 @@ export default function HomeTab({
           );
           setIsSpotifyMode(true);
           setPlaylists(
-            spotifyPlaylists.map((p: any) => ({
+            spotifyPlaylists.map((p) => ({
               id: p.id,
               name: p.name,
               description: p.description || "",
@@ -132,7 +132,7 @@ export default function HomeTab({
       playlist.id,
       50,
     );
-    return spotifyTracks.filter((t: any) => t?.id).map(fromSpotifyTrack);
+    return spotifyTracks.filter((t) => t?.id).map(fromSpotifyTrack);
   };
 
   const playPlaylist = async (playlist: Playlist) => {

@@ -9,7 +9,7 @@ The project has two parts, each with its own packages:
 
 ## What you need
 
-- Node.js 20.9 or newer, and npm.
+- Node.js 22.12 or newer, and npm.
 - Docker, to run MongoDB. Any MongoDB 7 server works instead.
 - Optional: a Spotify developer app, to try the Spotify features.
 
@@ -89,3 +89,24 @@ A new Spotify app is in development mode: only the Spotify accounts you add unde
 - **"Invalid redirect URI"** from Spotify: the URI in the dashboard and `SPOTIFY_REDIRECT_URI` must match exactly, including the final `/`.
 - **Spotify returns you signed out**: you opened the app at `localhost`. Open <http://127.0.0.1:3000> and sign in there.
 - **Port already in use**: stop the other server, or set `PORT` (API) and update `NEXT_PUBLIC_API_URL` to match.
+
+## Checks and tests
+
+GitHub runs these on every pull request and every push to `main` (`.github/workflows/ci.yml`). Run them yourself before you push.
+
+Web app, from the root folder:
+
+```bash
+npm run typecheck
+npm run lint
+npm test
+```
+
+API server:
+
+```bash
+npm --prefix backend run lint
+npm --prefix backend test
+```
+
+The API tests need MongoDB. They use the `music-app-test` database, or the one in `MONGODB_TEST_URI`, and **delete everything in it**. They refuse to run against a database whose name doesn't contain `test`.

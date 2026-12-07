@@ -4,7 +4,6 @@ require("dotenv").config({
   path: require("path").resolve(__dirname, "../.env.local"),
   override: true,
 });
-const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 const connectDB = require("./db");
 const { User, Track, Album, Artist, Playlist } = require("./models");
@@ -220,11 +219,11 @@ const seedDatabase = async () => {
 
     console.log("\n🎉 Database seeded successfully!");
     console.log(`📊 Total data created:`);
-    console.log(`   - Artists: 5`);
-    console.log(`   - Albums: 5`);
+    console.log(`   - Artists: ${artists.length}`);
+    console.log(`   - Albums: ${albums.length}`);
     console.log(`   - Tracks: 6`);
     console.log(`   - Users: 2`);
-    console.log(`   - Playlists: 3`);
+    console.log(`   - Playlists: ${playlists.length}`);
 
     process.exit(0);
   } catch (err) {

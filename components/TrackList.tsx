@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { Clock3, Heart, Play } from "lucide-react";
 import { Track } from "@/types";
 import Artwork from "./ui/Artwork";
@@ -8,24 +8,28 @@ import { formatDuration } from "./ui/primitives";
 
 const FAVORITES_KEY = "favoriteTrackIds";
 
-function readFavorites(): Set<string> {
+function parseFavorites(stored: string): Set<string> {
   try {
-    return new Set(JSON.parse(localStorage.getItem(FAVORITES_KEY) || "[]"));
+    return new Set(JSON.parse(stored));
   } catch {
     return new Set();
   }
 }
 
+const readStored = () => localStorage.getItem(FAVORITES_KEY) || "[]";
+const readFavorites = () => parseFavorites(readStored());
+
+function subscribe(onChange: () => void) {
+  window.addEventListener("favorites-changed", onChange);
+  return () => window.removeEventListener("favorites-changed", onChange);
+}
+
 /** Favourite track ids, stored in localStorage and shared by every list. */
 export function useFavorites() {
-  const [favorites, setFavorites] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    setFavorites(readFavorites());
-    const sync = () => setFavorites(readFavorites());
-    window.addEventListener("favorites-changed", sync);
-    return () => window.removeEventListener("favorites-changed", sync);
-  }, []);
+  // The stored string, not a Set, so an unchanged list doesn't re-render.
+  // The server render has no favourites.
+  const stored = useSyncExternalStore(subscribe, readStored, () => "[]");
+  const favorites = useMemo(() => parseFavorites(stored), [stored]);
 
   const toggle = useCallback((id: string) => {
     const next = readFavorites();

@@ -7,10 +7,11 @@ import { seedColor } from "@/components/ui/Artwork";
  */
 export function useArtworkTint(src: string | null | undefined, seed: string) {
   const fallback = seedColor(seed, 45);
-  const [tint, setTint] = useState(fallback);
+  // The colour read from an image, with that image's address, so a new
+  // `src` shows the fallback until its own colour is ready.
+  const [read, setRead] = useState<{ src: string; tint: string } | null>(null);
 
   useEffect(() => {
-    setTint(fallback);
     if (!src) return;
 
     let cancelled = false;
@@ -36,9 +37,10 @@ export function useArtworkTint(src: string | null | undefined, seed: string) {
           b += data[i + 2];
         }
         if (!cancelled) {
-          setTint(
-            `rgb(${Math.round(r / pixels)} ${Math.round(g / pixels)} ${Math.round(b / pixels)})`,
-          );
+          setRead({
+            src,
+            tint: `rgb(${Math.round(r / pixels)} ${Math.round(g / pixels)} ${Math.round(b / pixels)})`,
+          });
         }
       } catch {
         // Image host doesn't allow CORS reads; keep the fallback.
@@ -49,7 +51,7 @@ export function useArtworkTint(src: string | null | undefined, seed: string) {
     return () => {
       cancelled = true;
     };
-  }, [src, fallback]);
+  }, [src]);
 
-  return tint;
+  return read && read.src === src ? read.tint : fallback;
 }

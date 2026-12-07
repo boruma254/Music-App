@@ -47,3 +47,4 @@ Run from the root folder.
 | `npm run build` | Builds the web app for production |
 | `npm run backend` | Starts the API server on port 3001 |
 | `npm run seed` | Replaces the database's contents with the sample catalog |
+| `npm run typecheck`, `npm run lint`, `npm test` | Checks the web app; see [docs/setup.md](docs/setup.md#checks-and-tests) for the API server's |

@@ -4,6 +4,7 @@ import { useState, useEffect, type CSSProperties, type ReactNode } from "react";
 import { Check, Info, LoaderCircle, LogOut, Moon, Sun } from "lucide-react";
 import { spotifyService } from "@/services/spotifyService";
 import { historyService } from "@/services/historyService";
+import { messageOf } from "@/services/errors";
 import { applyMotion, applyTheme } from "../ThemeProvider";
 import Artwork from "../ui/Artwork";
 import { Button, PageHeader, Toggle } from "../ui/primitives";
@@ -117,13 +118,13 @@ export default function SettingsTab({
           "Spotify connected successfully! Listening history sync will be retried later.",
         );
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error("Spotify callback error:", error);
 
       // A rejected link leaves any existing connection as it was.
       setSpotifyConnected(spotifyService.isAuthenticated());
 
-      setSpotifyMessage(error.message || "Failed to connect Spotify.");
+      setSpotifyMessage(messageOf(error, "Failed to connect Spotify."));
     } finally {
       setSpotifyLoading(false);
     }
@@ -141,10 +142,10 @@ export default function SettingsTab({
       }
 
       window.location.href = data.authUrl;
-    } catch (error: any) {
+    } catch (error) {
       console.error("Spotify connection error:", error);
 
-      setSpotifyMessage(error.message || "Failed to connect to Spotify.");
+      setSpotifyMessage(messageOf(error, "Failed to connect to Spotify."));
 
       setSpotifyLoading(false);
     }
@@ -163,16 +164,19 @@ export default function SettingsTab({
       setSpotifyMessage(
         "Spotify disconnected successfully. Your saved history is kept.",
       );
-    } catch (error: any) {
+    } catch (error) {
       console.error("Spotify disconnect error:", error);
 
-      setSpotifyMessage(error.message || "Failed to disconnect Spotify.");
+      setSpotifyMessage(messageOf(error, "Failed to disconnect Spotify."));
     } finally {
       setSpotifyLoading(false);
     }
   };
 
-  const handleSettingChange = (key: keyof typeof settings, value: any) => {
+  const handleSettingChange = <K extends keyof typeof settings>(
+    key: K,
+    value: (typeof settings)[K],
+  ) => {
     const newSettings = {
       ...settings,
       [key]: value,
@@ -182,7 +186,7 @@ export default function SettingsTab({
     setSaved(false);
 
     if (key === "theme") {
-      applyTheme(value);
+      applyTheme(newSettings.theme);
     }
   };
 

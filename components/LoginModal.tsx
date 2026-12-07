@@ -3,6 +3,7 @@
 import { useState, type InputHTMLAttributes } from "react";
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import { authService } from "@/services/authService";
+import { messageOf } from "@/services/errors";
 import { Logo } from "./Sidebar";
 import { Button } from "./ui/primitives";
 
@@ -58,8 +59,8 @@ export default function LoginModal({ onLogin }: LoginModalProps) {
 
     try {
       completeLogin(await authService.login(email, password));
-    } catch (err: any) {
-      setError(err.message || "Login failed. Please try again.");
+    } catch (err) {
+      setError(messageOf(err, "Login failed. Please try again."));
       console.error(err);
     } finally {
       setLoading(false);
@@ -90,8 +91,8 @@ export default function LoginModal({ onLogin }: LoginModalProps) {
     try {
       // Sign the new user straight in
       completeLogin(await authService.register(email, password, name));
-    } catch (err: any) {
-      setError(err.message || "Registration failed. Please try again.");
+    } catch (err) {
+      setError(messageOf(err, "Registration failed. Please try again."));
       console.error(err);
     } finally {
       setLoading(false);

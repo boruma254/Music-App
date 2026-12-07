@@ -32,6 +32,9 @@ export default function Home() {
       // Sign-ins from before session tokens existed must log in again.
       session.clear();
     } else {
+      // localStorage exists only in the browser, so this can't happen during
+      // the server render; reading it once after hydration is intended.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setUserName(session.getUserName() || "");
       setIsLoggedIn(true);
 

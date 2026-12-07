@@ -10,10 +10,17 @@ export function useLoad<T>(loader: () => Promise<T>, key: unknown = null) {
     loaderRef.current = loader;
   });
 
-  const run = useCallback(() => {
-    let cancelled = false;
+  // A new key starts a new load: show it as loading from this render on.
+  const [loadedKey, setLoadedKey] = useState(key);
+  if (key !== loadedKey) {
+    setLoadedKey(key);
     setLoading(true);
     setError(null);
+  }
+
+  /** Runs the loader; state changes only when it settles. */
+  const load = useCallback(() => {
+    let cancelled = false;
     loaderRef
       .current()
       .then((result) => {
@@ -32,7 +39,13 @@ export function useLoad<T>(loader: () => Promise<T>, key: unknown = null) {
     };
   }, []);
 
-  useEffect(() => run(), [run, key]);
+  useEffect(() => load(), [load, key]);
 
-  return { data, error, loading, reload: run };
+  const reload = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    return load();
+  }, [load]);
+
+  return { data, error, loading, reload };
 }
