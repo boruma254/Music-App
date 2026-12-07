@@ -1,4 +1,9 @@
-require("dotenv").config();
+// Same settings file as server.js, so the seed writes to the database the
+// server reads.
+require("dotenv").config({
+  path: require("path").resolve(__dirname, "../.env.local"),
+  override: true,
+});
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
 const connectDB = require("./db");
