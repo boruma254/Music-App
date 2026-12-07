@@ -350,7 +350,8 @@ export const spotifyService = {
    * Remove the Spotify connection from the server too, which stops the
    * background history sync. Saved history is kept.
    */
-  async disconnect() {
+  /** Disconnects Spotify; the server deletes the plays synced from it. */
+  async disconnect(): Promise<{ deletedPlays: number }> {
     const response = await apiFetch("/api/spotify/disconnect", {
       method: "POST",
     });
@@ -363,7 +364,9 @@ export const spotifyService = {
       throw new Error(error.error || "Failed to disconnect Spotify");
     }
 
+    const { deletedPlays = 0 } = await response.json().catch(() => ({}));
     this.clearTokens();
+    return { deletedPlays };
   },
 
   /**
