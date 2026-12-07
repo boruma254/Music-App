@@ -6,6 +6,27 @@
 
 import { API_URL, apiFetch } from "./apiClient";
 
+/** A playlist as Spotify returns it. */
+export interface SpotifyPlaylist {
+  id: string;
+  name: string;
+  description?: string | null;
+  public?: boolean | null;
+  tracks?: { total?: number } | null;
+  images?: { url: string }[] | null;
+}
+
+/** A playlist track, normalized by the API server. */
+export interface SpotifyTrack {
+  id: string | null;
+  name: string;
+  artists: { id: string | null; name: string }[];
+  album: { id: string | null; name: string; image?: string | null };
+  durationMs?: number;
+  spotifyUrl?: string | null;
+  previewUrl?: string | null;
+}
+
 export const spotifyService = {
   /**
    * Get the Spotify authorization URL for the signed-in user. It carries a
@@ -93,7 +114,7 @@ export const spotifyService = {
   async getPlaylists(
     accessToken: string,
     limit: number = 20,
-  ) {
+  ): Promise<SpotifyPlaylist[]> {
     const response = await fetch(
       `${API_URL}/api/spotify/playlists?limit=${limit}`,
       {
@@ -119,7 +140,7 @@ export const spotifyService = {
     accessToken: string,
     playlistId: string,
     limit: number = 50,
-  ) {
+  ): Promise<SpotifyTrack[]> {
     const response = await fetch(
       `${API_URL}/api/spotify/playlists/${playlistId}/tracks?limit=${limit}`,
       {

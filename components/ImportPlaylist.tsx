@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { spotifyService } from "@/services/spotifyService";
 import { apiFetch } from "@/services/apiClient";
+import { messageOf } from "@/services/errors";
 import { Button } from "./ui/primitives";
 
 export default function ImportPlaylist() {
@@ -97,7 +98,7 @@ export default function ImportPlaylist() {
        */
       const playlists = await spotifyService.getPlaylists(token, 50);
 
-      const playlist = playlists.find((item: any) => item.id === playlistId);
+      const playlist = playlists.find((item) => item.id === playlistId);
 
       if (!playlist) {
         throw new Error(
@@ -127,13 +128,13 @@ export default function ImportPlaylist() {
        * { id, name, artists[], album: { name, image }, durationMs, spotifyUrl, previewUrl }.
        */
       const formattedTracks = tracks
-        .filter((track: any) => track && track.name)
-        .map((track: any) => ({
+        .filter((track) => track && track.name)
+        .map((track) => ({
           title: track.name,
 
           artist:
             track.artists
-              ?.map((artist: any) => artist.name)
+              ?.map((artist) => artist.name)
               .filter(Boolean)
               .join(", ") || "Unknown Artist",
 
@@ -150,7 +151,7 @@ export default function ImportPlaylist() {
           image: track.album?.image || "",
         }))
         // Local files in a Spotify playlist have no id or URL and can't be imported.
-        .filter((track: any) => track.url);
+        .filter((track) => track.url);
 
       if (formattedTracks.length === 0) {
         throw new Error(
@@ -201,10 +202,10 @@ export default function ImportPlaylist() {
       setTimeout(() => {
         router.push("/");
       }, 2000);
-    } catch (error: any) {
+    } catch (error) {
       console.error("Spotify playlist import error:", error);
 
-      setMessage(error.message || "Failed to import Spotify playlist.");
+      setMessage(messageOf(error, "Failed to import Spotify playlist."));
     } finally {
       setLoading(false);
     }
