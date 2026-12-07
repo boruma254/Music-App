@@ -1,7 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, type CSSProperties, type ReactNode } from "react";
+import { Check, Info, LoaderCircle, LogOut, Moon, Sun } from "lucide-react";
 import { spotifyService } from "@/services/spotifyService";
+import { historyService } from "@/services/historyService";
+import { applyMotion, applyTheme } from "../ThemeProvider";
+import Artwork from "../ui/Artwork";
+import { Button, PageHeader, Toggle } from "../ui/primitives";
 
 interface SettingsTabProps {
   settings?: {
@@ -13,11 +18,15 @@ interface SettingsTabProps {
     theme: "dark" | "light";
   };
   onSettingsChange?: (settings: SettingsTabProps["settings"]) => void;
+  userName?: string;
+  onLogout?: () => void;
 }
 
 export default function SettingsTab({
   settings: initialSettings,
   onSettingsChange,
+  userName,
+  onLogout,
 }: SettingsTabProps) {
   const [settings, setSettings] = useState(
     initialSettings || {
@@ -52,7 +61,10 @@ export default function SettingsTab({
     // Check if we just returned from Spotify
     const params = new URLSearchParams(window.location.search);
 
-    const code = params.get("code");
+    // /api/auth/spotify/callback forwards these as ?spotify_code= and
+    // ?spotify_state=; a redirect straight to the app uses Spotify's names.
+    const code = params.get("code") || params.get("spotify_code");
+    const state = params.get("state") || params.get("spotify_state");
     const error = params.get("error");
 
     if (error) {
@@ -65,33 +77,51 @@ export default function SettingsTab({
     }
 
     if (code) {
-      handleSpotifyCallback(code);
+      handleSpotifyCallback(code, state);
 
       // Remove query parameters
       window.history.replaceState({}, "", window.location.pathname);
     }
   }, []);
 
-  const handleSpotifyCallback = async (code: string) => {
+  const handleSpotifyCallback = async (code: string, state: string | null) => {
     setSpotifyLoading(true);
     setSpotifyMessage("");
 
     try {
-      const userId = localStorage.getItem("currentUserId");
-
-      if (!userId) {
-        throw new Error("You must be logged in before connecting Spotify.");
-      }
-
-      await spotifyService.handleCallback(code, userId);
+      // Link Spotify to the signed-in account (the server keeps the tokens)
+      await spotifyService.handleCallback(code, state);
 
       setSpotifyConnected(true);
 
-      setSpotifyMessage("Spotify connected successfully!");
+      try {
+        // Automatically sync recent listening history
+        const syncResult = await historyService.syncSpotify();
+
+        const syncedCount = syncResult?.synced ?? 0;
+
+        if (syncedCount > 0) {
+          setSpotifyMessage(
+            `Spotify connected successfully! ${syncedCount} listening records synced.`,
+          );
+        } else {
+          setSpotifyMessage(
+            "Spotify connected successfully! Listening history is up to date.",
+          );
+        }
+      } catch (syncError) {
+        // Spotify connection should still succeed even if history sync fails
+        console.error("Spotify listening history sync error:", syncError);
+
+        setSpotifyMessage(
+          "Spotify connected successfully! Listening history sync will be retried later.",
+        );
+      }
     } catch (error: any) {
       console.error("Spotify callback error:", error);
 
-      setSpotifyConnected(false);
+      // A rejected link leaves any existing connection as it was.
+      setSpotifyConnected(spotifyService.isAuthenticated());
 
       setSpotifyMessage(error.message || "Failed to connect Spotify.");
     } finally {
@@ -104,16 +134,7 @@ export default function SettingsTab({
     setSpotifyMessage("");
 
     try {
-      const data =
-  await spotifyService.getAuthorizationUrl();
-
-if (!data?.authUrl) {
-  throw new Error(
-    "Spotify authorization URL was not returned."
-  );
-}
-
-window.location.href = data.authUrl;
+      const data = await spotifyService.getAuthorizationUrl();
 
       if (!data?.authUrl) {
         throw new Error("Spotify authorization URL was not returned.");
@@ -129,12 +150,26 @@ window.location.href = data.authUrl;
     }
   };
 
-  const handleDisconnectSpotify = () => {
-    spotifyService.clearTokens();
+  const handleDisconnectSpotify = async () => {
+    setSpotifyLoading(true);
+    setSpotifyMessage("");
 
-    setSpotifyConnected(false);
+    try {
+      // Without this the server would keep syncing listening history.
+      await spotifyService.disconnect();
 
-    setSpotifyMessage("Spotify disconnected successfully.");
+      setSpotifyConnected(false);
+
+      setSpotifyMessage(
+        "Spotify disconnected successfully. Your saved history is kept.",
+      );
+    } catch (error: any) {
+      console.error("Spotify disconnect error:", error);
+
+      setSpotifyMessage(error.message || "Failed to disconnect Spotify.");
+    } finally {
+      setSpotifyLoading(false);
+    }
   };
 
   const handleSettingChange = (key: keyof typeof settings, value: any) => {
@@ -151,26 +186,14 @@ window.location.href = data.authUrl;
     }
   };
 
-  const applyTheme = (theme: "dark" | "light") => {
-    const root = document.documentElement;
-
-    if (theme === "light") {
-      root.classList.remove("dark");
-      root.classList.add("light");
-      root.style.colorScheme = "light";
-    } else {
-      root.classList.remove("light");
-      root.classList.add("dark");
-      root.style.colorScheme = "dark";
-    }
-  };
-
   const handleSaveSettings = () => {
     localStorage.setItem("musicAppSettings", JSON.stringify(settings));
 
     localStorage.setItem("appTheme", settings.theme);
 
     applyTheme(settings.theme);
+
+    applyMotion(settings.showAnimations);
 
     onSettingsChange?.(settings);
 
@@ -197,102 +220,123 @@ window.location.href = data.authUrl;
 
     applyTheme("dark");
 
+    applyMotion(true);
+
     setSaved(false);
   };
 
+  const spotifyMessageIsSuccess = spotifyMessage
+    .toLowerCase()
+    .includes("successfully");
+
   return (
-    <div className="overflow-y-auto h-full bg-gradient-to-br from-gray-900 to-gray-950">
-      <div className="p-8 max-w-2xl">
-        <h1 className="text-4xl font-bold text-white mb-8">Settings</h1>
+    <div className="max-w-3xl">
+      <PageHeader
+        title="Settings"
+        subtitle="Your account, connections, playback and appearance."
+      />
 
-        {/* Spotify Settings */}
-        <div className="bg-gray-800 rounded-lg p-6 mb-6 border border-gray-700">
-          <h2 className="text-2xl font-semibold text-white mb-2">Spotify</h2>
+      <div className="space-y-6">
+        {/* Account */}
+        {userName && (
+          <SettingsCard title="Account">
+            <div className="flex flex-wrap items-center gap-4">
+              <Artwork
+                seed={userName}
+                label={userName}
+                shape="circle"
+                className="size-12 shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold text-fg">{userName}</p>
+                <p className="text-sm text-muted">Signed in on this browser</p>
+              </div>
+              {onLogout && (
+                <Button variant="secondary" onClick={onLogout}>
+                  <LogOut className="size-4" />
+                  Log out
+                </Button>
+              )}
+            </div>
+          </SettingsCard>
+        )}
 
-          <p className="text-gray-400 text-sm mb-6">
-            Connect your Spotify account to import playlists directly into Music
-            Browser.
-          </p>
-
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-white font-medium">Spotify Account</p>
-
-              <p className="text-sm text-gray-400 mt-1">
-                {spotifyConnected
-                  ? "Your Spotify account is connected."
-                  : "Your Spotify account is not connected."}
-              </p>
+        {/* Spotify */}
+        <SettingsCard
+          title="Spotify"
+          description="Connect your Spotify account to import playlists and analyze your listening history."
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <span
+                className={`flex size-10 items-center justify-center rounded-full ${
+                  spotifyConnected
+                    ? "bg-success/15 text-success"
+                    : "bg-elevated text-subtle"
+                }`}
+              >
+                <SpotifyGlyph />
+              </span>
+              <div>
+                <p className="font-medium text-fg">
+                  {spotifyConnected ? "Connected" : "Not connected"}
+                </p>
+                <p className="text-sm text-muted">
+                  {spotifyConnected
+                    ? "Your Spotify account is connected."
+                    : "Your Spotify account is not connected."}
+                </p>
+              </div>
             </div>
 
             {spotifyConnected ? (
-              <button
+              <Button
+                variant="danger"
                 onClick={handleDisconnectSpotify}
                 disabled={spotifyLoading}
-                className="px-5 py-2.5 bg-red-600 hover:bg-red-700 disabled:bg-gray-600 text-white font-medium rounded-lg transition"
               >
                 Disconnect
-              </button>
+              </Button>
             ) : (
-              <button
-                onClick={handleConnectSpotify}
-                disabled={spotifyLoading}
-                className="px-5 py-2.5 bg-green-600 hover:bg-green-700 disabled:bg-gray-600 text-white font-medium rounded-lg transition"
-              >
-                {spotifyLoading ? "Connecting..." : "Connect Spotify"}
-              </button>
+              <Button onClick={handleConnectSpotify} disabled={spotifyLoading}>
+                {spotifyLoading && (
+                  <LoaderCircle className="size-4 animate-spin" />
+                )}
+                {spotifyLoading ? "Connecting…" : "Connect Spotify"}
+              </Button>
             )}
           </div>
 
           {spotifyMessage && (
             <div
-              className={`mt-5 p-4 rounded-lg ${
-                spotifyMessage.toLowerCase().includes("successfully")
-                  ? "bg-green-900/30 border border-green-700 text-green-300"
-                  : "bg-gray-700 border border-gray-600 text-gray-200"
+              role="status"
+              className={`mt-5 flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm ${
+                spotifyMessageIsSuccess
+                  ? "border-success/30 bg-success/10 text-success"
+                  : "border-line bg-elevated text-muted"
               }`}
             >
+              {spotifyMessageIsSuccess ? (
+                <Check className="mt-0.5 size-4 shrink-0" />
+              ) : (
+                <Info className="mt-0.5 size-4 shrink-0" />
+              )}
               {spotifyMessage}
             </div>
           )}
-        </div>
+        </SettingsCard>
 
-        {/* Playback Settings */}
-        <div className="bg-gray-800 rounded-lg p-6 mb-6 border border-gray-700">
-          <h2 className="text-2xl font-semibold text-white mb-6">Playback</h2>
+        {/* Playback */}
+        <SettingsCard title="Playback">
+          <SettingRow label="Shuffle mode" description="Randomize track order">
+            <Toggle
+              label="Shuffle mode"
+              checked={settings.shuffleMode}
+              onChange={(value) => handleSettingChange("shuffleMode", value)}
+            />
+          </SettingRow>
 
-          {/* Shuffle Mode */}
-          <div className="flex items-center justify-between mb-6 pb-6 border-b border-gray-700">
-            <div>
-              <label className="text-white font-medium">Shuffle Mode</label>
-
-              <p className="text-gray-400 text-sm">Randomize track order</p>
-            </div>
-
-            <button
-              onClick={() =>
-                handleSettingChange("shuffleMode", !settings.shuffleMode)
-              }
-              className={`relative inline-flex h-8 w-14 items-center rounded-full transition-colors ${
-                settings.shuffleMode ? "bg-purple-600" : "bg-gray-700"
-              }`}
-            >
-              <span
-                className={`inline-block h-6 w-6 transform rounded-full bg-white transition-transform ${
-                  settings.shuffleMode ? "translate-x-7" : "translate-x-1"
-                }`}
-              />
-            </button>
-          </div>
-
-          {/* Repeat Mode */}
-          <div className="flex items-center justify-between mb-6 pb-6 border-b border-gray-700">
-            <div>
-              <label className="text-white font-medium">Repeat Mode</label>
-
-              <p className="text-gray-400 text-sm">How tracks repeat</p>
-            </div>
-
+          <SettingRow label="Repeat mode" description="How tracks repeat">
             <select
               value={settings.repeatMode}
               onChange={(e) =>
@@ -301,57 +345,30 @@ window.location.href = data.authUrl;
                   e.target.value as "off" | "all" | "one",
                 )
               }
-              className="px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white focus:outline-none focus:border-purple-500"
+              aria-label="Repeat mode"
+              className="rounded-lg border border-line bg-elevated px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
             >
               <option value="off">Off</option>
-              <option value="all">Repeat All</option>
-              <option value="one">Repeat One</option>
+              <option value="all">Repeat all</option>
+              <option value="one">Repeat one</option>
             </select>
-          </div>
+          </SettingRow>
 
-          {/* Autoplay Next Track */}
-          <div className="flex items-center justify-between pb-6">
-            <div>
-              <label className="text-white font-medium">
-                Autoplay Next Track
-              </label>
-
-              <p className="text-gray-400 text-sm">Auto-play next track</p>
-            </div>
-
-            <button
-              onClick={() =>
-                handleSettingChange(
-                  "autoplayNextTrack",
-                  !settings.autoplayNextTrack,
-                )
+          <SettingRow
+            label="Autoplay next track"
+            description="Auto-play the next track"
+          >
+            <Toggle
+              label="Autoplay next track"
+              checked={settings.autoplayNextTrack}
+              onChange={(value) =>
+                handleSettingChange("autoplayNextTrack", value)
               }
-              className={`relative inline-flex h-8 w-14 items-center rounded-full transition-colors ${
-                settings.autoplayNextTrack ? "bg-purple-600" : "bg-gray-700"
-              }`}
-            >
-              <span
-                className={`inline-block h-6 w-6 transform rounded-full bg-white transition-transform ${
-                  settings.autoplayNextTrack ? "translate-x-7" : "translate-x-1"
-                }`}
-              />
-            </button>
-          </div>
-        </div>
+            />
+          </SettingRow>
 
-        {/* Audio Settings */}
-        <div className="bg-gray-800 rounded-lg p-6 mb-6 border border-gray-700">
-          <h2 className="text-2xl font-semibold text-white mb-6">Audio</h2>
-
-          {/* Default Volume */}
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <label className="text-white font-medium">Default Volume</label>
-
-              <p className="text-gray-400 text-sm">Initial volume (0-100)</p>
-            </div>
-
-            <div className="flex items-center gap-4">
+          <SettingRow label="Default volume" description="Initial volume">
+            <div className="flex items-center gap-3">
               <input
                 type="range"
                 min="0"
@@ -360,112 +377,161 @@ window.location.href = data.authUrl;
                 onChange={(e) =>
                   handleSettingChange("defaultVolume", parseInt(e.target.value))
                 }
-                className="w-32"
+                aria-label="Default volume"
+                className="range w-32"
+                style={{ "--fill": `${settings.defaultVolume}%` } as CSSProperties}
               />
-
-              <span className="text-white font-semibold w-12 text-right">
+              <span className="w-10 text-right text-sm tabular-nums text-muted">
                 {settings.defaultVolume}%
               </span>
             </div>
-          </div>
-        </div>
+          </SettingRow>
+        </SettingsCard>
 
-        {/* Display Settings */}
-        <div className="bg-gray-800 rounded-lg p-6 mb-6 border border-gray-700">
-          <h2 className="text-2xl font-semibold text-white mb-6">Display</h2>
-
-          {/* Theme Selection */}
-          <div className="flex items-center justify-between mb-6 pb-6 border-b border-gray-700">
-            <div>
-              <label className="text-white font-medium">Theme</label>
-
-              <p className="text-gray-400 text-sm">Choose dark or light mode</p>
-            </div>
-
-            <select
-              value={settings.theme}
-              onChange={(e) =>
-                handleSettingChange("theme", e.target.value as "dark" | "light")
-              }
-              className="px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg text-white focus:outline-none focus:border-purple-500"
+        {/* Appearance */}
+        <SettingsCard title="Appearance">
+          <SettingRow label="Theme" description="Choose dark or light mode">
+            <div
+              role="radiogroup"
+              aria-label="Theme"
+              className="flex rounded-full bg-elevated p-1"
             >
-              <option value="dark">🌙 Dark Mode</option>
-
-              <option value="light">☀️ Light Mode</option>
-            </select>
-          </div>
-
-          {/* Show Animations */}
-          <div className="flex items-center justify-between pb-6">
-            <div>
-              <label className="text-white font-medium">Show Animations</label>
-
-              <p className="text-gray-400 text-sm">Enable UI animations</p>
+              {(
+                [
+                  { value: "dark", label: "Dark", icon: Moon },
+                  { value: "light", label: "Light", icon: Sun },
+                ] as const
+              ).map(({ value, label, icon: Icon }) => {
+                const active = settings.theme === value;
+                return (
+                  <button
+                    key={value}
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => handleSettingChange("theme", value)}
+                    className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
+                      active
+                        ? "bg-surface text-fg shadow"
+                        : "text-muted hover:text-fg"
+                    }`}
+                  >
+                    <Icon className="size-4" />
+                    {label}
+                  </button>
+                );
+              })}
             </div>
+          </SettingRow>
 
-            <button
-              onClick={() =>
-                handleSettingChange("showAnimations", !settings.showAnimations)
-              }
-              className={`relative inline-flex h-8 w-14 items-center rounded-full transition-colors ${
-                settings.showAnimations ? "bg-purple-600" : "bg-gray-700"
-              }`}
-            >
-              <span
-                className={`inline-block h-6 w-6 transform rounded-full bg-white transition-transform ${
-                  settings.showAnimations ? "translate-x-7" : "translate-x-1"
-                }`}
-              />
-            </button>
-          </div>
-        </div>
-
-        {/* About Section */}
-        <div className="bg-gray-800 rounded-lg p-6 mb-6 border border-gray-700">
-          <h2 className="text-2xl font-semibold text-white mb-4">About</h2>
-
-          <div className="text-gray-300">
-            <p className="mb-2">
-              <span className="font-semibold">Music Browser</span> v1.0.0
-            </p>
-
-            <p className="text-gray-400 text-sm mb-4">
-              A modern music player built with Next.js
-            </p>
-
-            <div className="text-sm text-gray-400">
-              <p>🎵 Stream your favorite tracks</p>
-
-              <p>🎨 Dark and light theme support</p>
-
-              <p>⚙️ Customizable playback options</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex gap-4 pt-6">
-          <button
-            onClick={handleSaveSettings}
-            className="flex-1 py-3 px-6 bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white font-semibold rounded-lg transition"
+          <SettingRow
+            label="Show animations"
+            description="Motion in lists, cards and transitions"
           >
-            {saved ? "✓ Settings Saved" : "Save Settings"}
-          </button>
+            <Toggle
+              label="Show animations"
+              checked={settings.showAnimations}
+              onChange={(value) => handleSettingChange("showAnimations", value)}
+            />
+          </SettingRow>
+        </SettingsCard>
 
-          <button
-            onClick={handleResetSettings}
-            className="flex-1 py-3 px-6 bg-gray-700 hover:bg-gray-600 text-white font-semibold rounded-lg transition"
-          >
-            Reset to Defaults
-          </button>
+        {/* Keyboard shortcuts */}
+        <SettingsCard title="Keyboard shortcuts">
+          <dl className="grid grid-cols-1 gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
+            {[
+              ["Play / pause", ["Space"]],
+              ["Seek 5 seconds", ["←", "→"]],
+              ["Previous / next track", ["Shift", "← / →"]],
+              ["Mute", ["M"]],
+            ].map(([action, keys]) => (
+              <div
+                key={action as string}
+                className="flex items-center justify-between gap-4"
+              >
+                <dt className="text-muted">{action}</dt>
+                <dd className="flex gap-1">
+                  {(keys as string[]).map((key) => (
+                    <kbd
+                      key={key}
+                      className="rounded-md border border-line bg-elevated px-2 py-0.5 font-mono text-xs text-fg"
+                    >
+                      {key}
+                    </kbd>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </SettingsCard>
+
+        {/* About */}
+        <SettingsCard title="About">
+          <p className="text-sm text-fg">
+            <span className="font-semibold">Music Browser</span>{" "}
+            <span className="text-muted">v1.0.0</span>
+          </p>
+          <p className="mt-1 text-sm text-muted">
+            A modern music player built with Next.js
+          </p>
+        </SettingsCard>
+
+        {/* Actions */}
+        <div className="flex flex-wrap items-center gap-3 pt-2">
+          <Button onClick={handleSaveSettings}>
+            {saved && <Check className="size-4" />}
+            {saved ? "Settings saved" : "Save settings"}
+          </Button>
+          <Button variant="ghost" onClick={handleResetSettings}>
+            Reset to defaults
+          </Button>
         </div>
-
-        {saved && (
-          <div className="mt-4 p-4 bg-green-900 border border-green-700 rounded-lg text-green-200">
-            ✓ Settings saved successfully
-          </div>
-        )}
       </div>
     </div>
+  );
+}
+
+function SettingsCard({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+      <h2 className="text-lg font-semibold text-fg">{title}</h2>
+      {description && <p className="mt-1 text-sm text-muted">{description}</p>}
+      <div className={description ? "mt-5" : "mt-4"}>{children}</div>
+    </section>
+  );
+}
+
+function SettingRow({
+  label,
+  description,
+  children,
+}: {
+  label: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line py-4 first:pt-0 last:border-0 last:pb-0">
+      <div>
+        <p className="font-medium text-fg">{label}</p>
+        {description && <p className="text-sm text-muted">{description}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function SpotifyGlyph() {
+  return (
+    <svg className="size-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
+      <path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.42 1.56-.299.421-1.02.599-1.56.3z" />
+    </svg>
   );
 }

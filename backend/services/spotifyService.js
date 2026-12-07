@@ -1,24 +1,35 @@
+
 const axios = require("axios");
 
 const SPOTIFY_API_BASE = "https://api.spotify.com/v1";
-const SPOTIFY_AUTH_BASE = "https://accounts.spotify.com/api/token";
+const SPOTIFY_AUTH_BASE =
+  "https://accounts.spotify.com/api/token";
 
 class SpotifyService {
-  constructor(clientId, clientSecret, redirectUri) {
+  constructor(
+    clientId,
+    clientSecret,
+    redirectUri,
+  ) {
     this.clientId = clientId;
     this.clientSecret = clientSecret;
     this.redirectUri = redirectUri;
   }
 
   /**
-   * Get authorization URL for user login
+   * Create Spotify OAuth authorization URL. Spotify sends `state` back
+   * unchanged with the code, so the callback can check the request started
+   * here.
    */
-  getAuthorizationUrl() {
+  getAuthorizationUrl(state) {
     const scopes = [
       "playlist-read-private",
       "playlist-read-collaborative",
       "user-library-read",
       "user-top-read",
+      "user-read-recently-played",
+      "user-read-currently-playing",
+      "user-read-playback-state",
     ];
 
     const params = new URLSearchParams({
@@ -27,313 +38,582 @@ class SpotifyService {
       redirect_uri: this.redirectUri,
       scope: scopes.join(" "),
       show_dialog: "true",
+      state,
     });
 
     return `https://accounts.spotify.com/authorize?${params.toString()}`;
   }
 
   /**
-   * Exchange authorization code for access token
+   * Exchange Spotify authorization code
+   * for access and refresh tokens.
    */
   async getAccessToken(code) {
-    try {
-      const params = new URLSearchParams();
-      params.append("grant_type", "authorization_code");
-      params.append("code", code);
-      params.append("redirect_uri", this.redirectUri);
-      params.append("client_id", this.clientId);
-      params.append("client_secret", this.clientSecret);
+    const params = new URLSearchParams();
 
-      const response = await axios.post(SPOTIFY_AUTH_BASE, params, {
+    params.append(
+      "grant_type",
+      "authorization_code",
+    );
+
+    params.append("code", code);
+
+    params.append(
+      "redirect_uri",
+      this.redirectUri,
+    );
+
+    params.append(
+      "client_id",
+      this.clientId,
+    );
+
+    params.append(
+      "client_secret",
+      this.clientSecret,
+    );
+
+    const response = await axios.post(
+      SPOTIFY_AUTH_BASE,
+      params,
+      {
         headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
+          "Content-Type":
+            "application/x-www-form-urlencoded",
         },
-      });
+      },
+    );
 
-      return {
-        accessToken: response.data.access_token,
-        refreshToken: response.data.refresh_token,
-        expiresIn: response.data.expires_in,
-      };
-    } catch (error) {
-      console.error("Failed to get access token:", error.message);
-      throw error;
-    }
+    return {
+      accessToken:
+        response.data.access_token,
+
+      refreshToken:
+        response.data.refresh_token,
+
+      expiresIn:
+        response.data.expires_in,
+    };
   }
 
   /**
-   * Refresh access token using refresh token
+   * Refresh an expired Spotify access token.
    */
-  async refreshAccessToken(refreshToken) {
-    try {
-      const params = new URLSearchParams();
-      params.append("grant_type", "refresh_token");
-      params.append("refresh_token", refreshToken);
-      params.append("client_id", this.clientId);
-      params.append("client_secret", this.clientSecret);
+  async refreshAccessToken(
+    refreshToken,
+  ) {
+    const params = new URLSearchParams();
 
-      const response = await axios.post(SPOTIFY_AUTH_BASE, params, {
+    params.append(
+      "grant_type",
+      "refresh_token",
+    );
+
+    params.append(
+      "refresh_token",
+      refreshToken,
+    );
+
+    params.append(
+      "client_id",
+      this.clientId,
+    );
+
+    params.append(
+      "client_secret",
+      this.clientSecret,
+    );
+
+    const response = await axios.post(
+      SPOTIFY_AUTH_BASE,
+      params,
+      {
         headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
+          "Content-Type":
+            "application/x-www-form-urlencoded",
         },
-      });
+      },
+    );
 
-      return {
-        accessToken: response.data.access_token,
-        expiresIn: response.data.expires_in,
-      };
-    } catch (error) {
-      console.error("Failed to refresh token:", error.message);
-      throw error;
-    }
+    return {
+      accessToken:
+        response.data.access_token,
+
+      refreshToken:
+        response.data.refresh_token ||
+        refreshToken,
+
+      expiresIn:
+        response.data.expires_in,
+    };
   }
 
   /**
-   * Get current user's profile
+   * Get the currently authenticated Spotify user.
    */
-  async getCurrentUser(accessToken) {
-    try {
-      const response = await axios.get(`${SPOTIFY_API_BASE}/me`, {
+  async getCurrentUser(
+    accessToken,
+  ) {
+    const response = await axios.get(
+      `${SPOTIFY_API_BASE}/me`,
+      {
         headers: {
           Authorization: `Bearer ${accessToken}`,
         },
-      });
+      },
+    );
 
-      return {
-        id: response.data.id,
-        name: response.data.display_name,
-        email: response.data.email,
-        image: response.data.images?.[0]?.url,
-      };
-    } catch (error) {
-      console.error("Failed to get current user:", error.message);
-      throw error;
-    }
+    return response.data;
   }
 
   /**
-   * Get user's playlists
+   * Get user's Spotify playlists.
    */
-  async getUserPlaylists(accessToken, limit = 20) {
-    try {
-      const response = await axios.get(
-        `${SPOTIFY_API_BASE}/me/playlists?limit=${limit}`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        },
-      );
-
-      return response.data.items.map((playlist) => ({
-        id: playlist.id,
-        name: playlist.name,
-        description: playlist.description || "No description",
-        tracks: playlist.tracks.total,
-        image: playlist.images?.[0]?.url,
-        uri: playlist.uri,
-      }));
-    } catch (error) {
-      console.error("Failed to get playlists:", error.message);
-      throw error;
-    }
-  }
-
-  /**
-   * Get playlist tracks
-   */
-  async getPlaylistTracks(accessToken, playlistId, limit = 50) {
-    try {
-      const response = await axios.get(
-        `${SPOTIFY_API_BASE}/playlists/${playlistId}/tracks?limit=${limit}`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        },
-      );
-
-      return response.data.items
-        .filter((item) => item.track) // Filter out null tracks
-        .map((item) => ({
-          id: item.track.id,
-          name: item.track.name,
-          artist: item.track.artists.map((a) => a.name).join(", "),
-          album: item.track.album.name,
-          duration: Math.floor(item.track.duration_ms / 1000),
-          url: item.track.preview_url, // 30-second preview
-          image: item.track.album.images?.[0]?.url,
-          uri: item.track.uri,
-          explicit: item.track.explicit,
-        }));
-    } catch (error) {
-      console.error("Failed to get playlist tracks:", error.message);
-      throw error;
-    }
-  }
-
-  /**
-   * Search for tracks
-   */
-  async search(accessToken, query, limit = 20) {
-    try {
-      const response = await axios.get(`${SPOTIFY_API_BASE}/search`, {
+  async getUserPlaylists(
+    accessToken,
+    limit = 20,
+  ) {
+    const response = await axios.get(
+      `${SPOTIFY_API_BASE}/me/playlists`,
+      {
         params: {
-          q: query,
-          type: "track,playlist,artist",
-          limit,
+          limit: Math.min(
+            Number(limit),
+            50,
+          ),
         },
         headers: {
           Authorization: `Bearer ${accessToken}`,
         },
-      });
+      },
+    );
 
-      return {
-        tracks: response.data.tracks?.items.map((track) => ({
-          id: track.id,
-          name: track.name,
-          artist: track.artists.map((a) => a.name).join(", "),
-          album: track.album.name,
-          duration: Math.floor(track.duration_ms / 1000),
-          url: track.preview_url,
-          image: track.album.images?.[0]?.url,
-          uri: track.uri,
-        })),
-        artists: response.data.artists?.items.map((artist) => ({
-          id: artist.id,
-          name: artist.name,
-          image: artist.images?.[0]?.url,
-          uri: artist.uri,
-        })),
-        playlists: response.data.playlists?.items.map((playlist) => ({
-          id: playlist.id,
-          name: playlist.name,
-          image: playlist.images?.[0]?.url,
-          uri: playlist.uri,
-        })),
-      };
-    } catch (error) {
-      console.error("Failed to search:", error.message);
-      throw error;
-    }
+    return response.data.items;
   }
 
   /**
-   * Get user's top tracks
+   * Get tracks from a playlist.
    */
-  async getUserTopTracks(accessToken, limit = 20) {
-    try {
-      const response = await axios.get(
-        `${SPOTIFY_API_BASE}/me/top/tracks?limit=${limit}`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
+  async getPlaylistTracks(
+    accessToken,
+    playlistId,
+    limit = 50,
+  ) {
+    const response = await axios.get(
+      `${SPOTIFY_API_BASE}/playlists/${playlistId}/tracks`,
+      {
+        params: {
+          limit: Math.min(
+            Number(limit),
+            100,
+          ),
         },
-      );
-
-      return response.data.items.map((track) => ({
-        id: track.id,
-        name: track.name,
-        artist: track.artists.map((a) => a.name).join(", "),
-        album: track.album.name,
-        duration: Math.floor(track.duration_ms / 1000),
-        url: track.preview_url,
-        image: track.album.images?.[0]?.url,
-        uri: track.uri,
-      }));
-    } catch (error) {
-      console.error("Failed to get top tracks:", error.message);
-      throw error;
-    }
-  }
-
-  /**
-   * Get user's saved tracks (liked songs)
-   */
-  async getUserSavedTracks(accessToken, limit = 50) {
-    try {
-      const response = await axios.get(
-        `${SPOTIFY_API_BASE}/me/tracks?limit=${limit}`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
         },
-      );
+      },
+    );
 
-      return response.data.items.map((item) => ({
+    return response.data.items
+      .filter((item) => item.track)
+      .map((item) => ({
         id: item.track.id,
         name: item.track.name,
-        artist: item.track.artists.map((a) => a.name).join(", "),
-        album: item.track.album.name,
-        duration: Math.floor(item.track.duration_ms / 1000),
-        url: item.track.preview_url,
-        image: item.track.album.images?.[0]?.url,
-        uri: item.track.uri,
-        addedAt: item.added_at,
+
+        artists:
+          item.track.artists?.map(
+            (artist) => ({
+              id: artist.id,
+              name: artist.name,
+            }),
+          ) || [],
+
+        album: {
+          id:
+            item.track.album?.id ||
+            null,
+
+          name:
+            item.track.album?.name ||
+            "Unknown Album",
+
+          image:
+            item.track.album?.images?.[0]
+              ?.url || null,
+        },
+
+        durationMs:
+          item.track.duration_ms || 0,
+
+        spotifyUrl:
+          item.track.external_urls
+            ?.spotify || null,
+
+        previewUrl:
+          item.track.preview_url || null,
+
+        uri:
+          item.track.uri || null,
       }));
-    } catch (error) {
-      console.error("Failed to get saved tracks:", error.message);
-      throw error;
-    }
   }
 
   /**
-   * Get album tracks
+   * Get recently played tracks.
+   *
+   * This is the main data source for
+   * our listening analytics.
    */
-  async getAlbumTracks(accessToken, albumId, limit = 50) {
-    try {
-      const response = await axios.get(
-        `${SPOTIFY_API_BASE}/albums/${albumId}/tracks?limit=${limit}`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        },
-      );
+  async getRecentlyPlayed(
+    accessToken,
+    limit = 50,
+    after = null,
+    before = null,
+  ) {
+    const params = {
+      limit: Math.min(
+        Number(limit),
+        50,
+      ),
+    };
 
-      return response.data.items.map((track) => ({
-        id: track.id,
-        name: track.name,
-        artist: track.artists.map((a) => a.name).join(", "),
-        duration: Math.floor(track.duration_ms / 1000),
-        url: track.preview_url,
-        uri: track.uri,
-      }));
-    } catch (error) {
-      console.error("Failed to get album tracks:", error.message);
-      throw error;
+    if (after) {
+      params.after = after;
     }
+
+    if (before) {
+      params.before = before;
+    }
+
+    const response = await axios.get(
+      `${SPOTIFY_API_BASE}/me/player/recently-played`,
+      {
+        params,
+
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      },
+    );
+
+    return {
+      items:
+        response.data.items.map(
+          (item) => ({
+            track: {
+              id:
+                item.track?.id ||
+                null,
+
+              name:
+                item.track?.name ||
+                "Unknown Track",
+
+              artists:
+                item.track?.artists?.map(
+                  (artist) => ({
+                    id:
+                      artist.id ||
+                      null,
+
+                    name:
+                      artist.name ||
+                      "Unknown Artist",
+                  }),
+                ) || [],
+
+              album: {
+                id:
+                  item.track?.album?.id ||
+                  null,
+
+                name:
+                  item.track?.album?.name ||
+                  "Unknown Album",
+
+                image:
+                  item.track?.album
+                    ?.images?.[0]?.url ||
+                  null,
+              },
+
+              durationMs:
+                item.track
+                  ?.duration_ms || 0,
+
+              spotifyUrl:
+                item.track
+                  ?.external_urls
+                  ?.spotify || null,
+
+              uri:
+                item.track?.uri ||
+                null,
+            },
+
+            playedAt:
+              item.played_at,
+
+            context: item.context
+              ? {
+                  type:
+                    item.context
+                      .type || null,
+
+                  uri:
+                    item.context.uri ||
+                    null,
+
+                  spotifyUrl:
+                    item.context
+                      .external_urls
+                      ?.spotify ||
+                    null,
+                }
+              : null,
+          }),
+        ),
+
+      cursors:
+        response.data.cursors || {},
+    };
   }
 
   /**
-   * Get artist details and top tracks
+   * Search Spotify.
    */
-  async getArtistTopTracks(accessToken, artistId, limit = 10) {
-    try {
-      const response = await axios.get(
-        `${SPOTIFY_API_BASE}/artists/${artistId}/top-tracks?market=US`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
+  async search(
+    accessToken,
+    query,
+    limit = 20,
+  ) {
+    const response = await axios.get(
+      `${SPOTIFY_API_BASE}/search`,
+      {
+        params: {
+          q: query,
+          type:
+            "track,artist,album,playlist",
+          limit: Math.min(
+            Number(limit),
+            50,
+          ),
         },
-      );
 
-      return response.data.tracks.map((track) => ({
-        id: track.id,
-        name: track.name,
-        album: track.album.name,
-        duration: Math.floor(track.duration_ms / 1000),
-        url: track.preview_url,
-        image: track.album.images?.[0]?.url,
-        uri: track.uri,
-      }));
-    } catch (error) {
-      console.error("Failed to get artist top tracks:", error.message);
-      throw error;
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      },
+    );
+
+    return response.data;
+  }
+
+  /**
+   * Get user's top tracks.
+   */
+  async getUserTopTracks(
+    accessToken,
+    limit = 20,
+    timeRange = "medium_term",
+  ) {
+    const validRanges = [
+      "short_term",
+      "medium_term",
+      "long_term",
+    ];
+
+    if (!validRanges.includes(timeRange)) {
+      timeRange = "medium_term";
     }
+
+    const response = await axios.get(
+      `${SPOTIFY_API_BASE}/me/top/tracks`,
+      {
+        params: {
+          limit: Math.min(
+            Number(limit),
+            50,
+          ),
+          time_range: timeRange,
+        },
+
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      },
+    );
+
+    return response.data.items;
+  }
+
+  /**
+   * Get user's top artists.
+   */
+  async getUserTopArtists(
+    accessToken,
+    limit = 20,
+    timeRange = "medium_term",
+  ) {
+    const validRanges = [
+      "short_term",
+      "medium_term",
+      "long_term",
+    ];
+
+    if (!validRanges.includes(timeRange)) {
+      timeRange = "medium_term";
+    }
+
+    const response = await axios.get(
+      `${SPOTIFY_API_BASE}/me/top/artists`,
+      {
+        params: {
+          limit: Math.min(
+            Number(limit),
+            50,
+          ),
+          time_range: timeRange,
+        },
+
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      },
+    );
+
+    return response.data.items;
+  }
+
+  /**
+   * Get user's saved tracks.
+   */
+  async getUserSavedTracks(
+    accessToken,
+    limit = 50,
+  ) {
+    const response = await axios.get(
+      `${SPOTIFY_API_BASE}/me/tracks`,
+      {
+        params: {
+          limit: Math.min(
+            Number(limit),
+            50,
+          ),
+        },
+
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      },
+    );
+
+    return response.data.items
+      .filter((item) => item.track)
+      .map((item) => ({
+        id: item.track.id,
+        name: item.track.name,
+
+        artists:
+          item.track.artists?.map(
+            (artist) => ({
+              id: artist.id,
+              name: artist.name,
+            }),
+          ) || [],
+
+        album: {
+          id:
+            item.track.album?.id ||
+            null,
+
+          name:
+            item.track.album?.name ||
+            "Unknown Album",
+
+          image:
+            item.track.album?.images?.[0]
+              ?.url || null,
+        },
+
+        durationMs:
+          item.track.duration_ms || 0,
+
+        spotifyUrl:
+          item.track.external_urls
+            ?.spotify || null,
+
+        uri:
+          item.track.uri || null,
+      }));
+  }
+
+  /**
+   * Get a Spotify album's tracks.
+   */
+  async getAlbumTracks(
+    accessToken,
+    albumId,
+    limit = 50,
+  ) {
+    const response = await axios.get(
+      `${SPOTIFY_API_BASE}/albums/${albumId}/tracks`,
+      {
+        params: {
+          limit: Math.min(
+            Number(limit),
+            50,
+          ),
+        },
+
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      },
+    );
+
+    return response.data.items;
+  }
+
+  /**
+   * Get a Spotify playlist.
+   */
+  async getPlaylist(
+    accessToken,
+    playlistId,
+  ) {
+    const response = await axios.get(
+      `${SPOTIFY_API_BASE}/playlists/${playlistId}`,
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      },
+    );
+
+    return response.data;
+  }
+
+  /**
+   * Get an artist's top tracks.
+   */
+  async getArtistTopTracks(
+    accessToken,
+    artistId,
+  ) {
+    const response = await axios.get(
+      `${SPOTIFY_API_BASE}/artists/${artistId}/top-tracks`,
+      {
+        params: {
+          market: "US",
+        },
+
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      },
+    );
+
+    return response.data.tracks;
   }
 }
 

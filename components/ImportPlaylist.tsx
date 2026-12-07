@@ -1,8 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  Check,
+  CircleAlert,
+  Download,
+  Link2,
+  LoaderCircle,
+  TriangleAlert,
+} from "lucide-react";
 import { spotifyService } from "@/services/spotifyService";
+import { apiFetch } from "@/services/apiClient";
+import { Button } from "./ui/primitives";
 
 export default function ImportPlaylist() {
   const [spotifyUrl, setSpotifyUrl] = useState("");
@@ -10,8 +21,6 @@ export default function ImportPlaylist() {
   const [message, setMessage] = useState<string | null>(null);
 
   const router = useRouter();
-
-  const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
 
   /**
    * Extract playlist ID from a Spotify URL.
@@ -113,34 +122,35 @@ export default function ImportPlaylist() {
 
       /**
        * Convert Spotify tracks to your application's format.
+       *
+       * The backend already normalizes Spotify's response to
+       * { id, name, artists[], album: { name, image }, durationMs, spotifyUrl, previewUrl }.
        */
       const formattedTracks = tracks
-        .map((item: any) => {
-          const track = item.track || item;
+        .filter((track: any) => track && track.name)
+        .map((track: any) => ({
+          title: track.name,
 
-          if (!track) {
-            return null;
-          }
+          artist:
+            track.artists
+              ?.map((artist: any) => artist.name)
+              .filter(Boolean)
+              .join(", ") || "Unknown Artist",
 
-          return {
-            title: track.name || "Unknown Track",
+          album: track.album?.name || "Unknown Album",
 
-            artist:
-              track.artists?.map((artist: any) => artist.name).join(", ") ||
-              "Unknown Artist",
+          duration: track.durationMs || 0,
 
-            album: track.album?.name || "",
+          url:
+            track.spotifyUrl ||
+            (track.id ? `https://open.spotify.com/track/${track.id}` : ""),
 
-            duration: track.duration_ms || 0,
+          previewUrl: track.previewUrl || "",
 
-            url: track.external_urls?.spotify || "",
-
-            previewUrl: track.preview_url || "",
-
-            image: track.album?.images?.[0]?.url || "",
-          };
-        })
-        .filter(Boolean);
+          image: track.album?.image || "",
+        }))
+        // Local files in a Spotify playlist have no id or URL and can't be imported.
+        .filter((track: any) => track.url);
 
       if (formattedTracks.length === 0) {
         throw new Error(
@@ -149,27 +159,19 @@ export default function ImportPlaylist() {
       }
 
       /**
-       * Send playlist to your backend.
+       * Send playlist to your backend. It's saved to the signed-in account.
        */
-      const userId = localStorage.getItem("currentUserId");
-
-      if (!userId) {
-        throw new Error("You must be logged in before importing a playlist.");
-      }
-
       const payload = {
         name: playlist.name || "Imported Spotify Playlist",
 
         description: playlist.description || "",
-
-        userId,
 
         isPublic: playlist.public || false,
 
         tracks: formattedTracks,
       };
 
-      const response = await fetch(`${API_URL}/api/playlists/import`, {
+      const response = await apiFetch("/api/playlists/import", {
         method: "POST",
 
         headers: {
@@ -187,7 +189,7 @@ export default function ImportPlaylist() {
 
       const data = await response.json();
 
-      const importedCount = data.trackIds?.length || formattedTracks.length;
+      const importedCount = data.trackIds?.length ?? 0;
 
       setMessage(
         `Successfully imported "${data.name}" with ${importedCount} tracks.`,
@@ -208,33 +210,50 @@ export default function ImportPlaylist() {
     }
   };
 
-  const isSpotifyConnected = !!spotifyService.getStoredAccessToken();
+  const [isSpotifyConnected, setIsSpotifyConnected] = useState(true);
+  useEffect(() => {
+    setIsSpotifyConnected(!!spotifyService.getStoredAccessToken());
+  }, []);
+
+  const isSuccess = !!message?.toLowerCase().includes("successfully");
 
   return (
-    <div className="max-w-2xl mx-auto p-6">
-      <div className="bg-gray-800 rounded-xl p-6 text-white shadow-lg">
-        <h1 className="text-2xl font-semibold mb-2">Import Spotify Playlist</h1>
+    <div className="rounded-2xl border border-line bg-surface p-6 shadow-2xl shadow-black/10 sm:p-8">
+      <div className="flex size-12 items-center justify-center rounded-xl bg-accent/15 text-accent-text">
+        <Download className="size-6" />
+      </div>
+      <h1 className="mt-5 text-2xl font-bold tracking-tight text-fg">
+        Import a Spotify playlist
+      </h1>
+      <p className="mt-1 text-sm text-muted">
+        Paste a Spotify playlist link below to import the playlist into your
+        Music App.
+      </p>
 
-        <p className="text-gray-400 mb-6">
-          Paste a Spotify playlist link below to import the playlist into your
-          Music App.
-        </p>
+      {!isSpotifyConnected && (
+        <div className="mt-6 flex items-start gap-3 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+          <p>
+            Connect your Spotify account in{" "}
+            <Link href="/?tab=settings" className="font-semibold underline">
+              Settings
+            </Link>{" "}
+            before importing a playlist.
+          </p>
+        </div>
+      )}
 
-        {!isSpotifyConnected && (
-          <div className="mb-5 p-4 rounded-lg bg-yellow-900/30 border border-yellow-700 text-yellow-300">
-            <p className="text-sm">
-              Connect your Spotify account in Settings before importing a
-              playlist.
-            </p>
-          </div>
-        )}
-
-        <label className="block text-sm font-medium text-gray-300 mb-2">
-          Spotify Playlist URL
-        </label>
-
+      <label
+        htmlFor="spotify-url"
+        className="mb-1.5 mt-6 block text-sm font-medium text-fg"
+      >
+        Spotify playlist URL
+      </label>
+      <div className="relative">
+        <Link2 className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-subtle" />
         <input
-          type="text"
+          id="spotify-url"
+          type="url"
           value={spotifyUrl}
           onChange={(e) => setSpotifyUrl(e.target.value)}
           onKeyDown={(e) => {
@@ -244,44 +263,57 @@ export default function ImportPlaylist() {
           }}
           placeholder="https://open.spotify.com/playlist/..."
           disabled={loading}
-          className="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-green-500"
+          className="w-full rounded-lg border border-line bg-canvas py-3 pl-10 pr-4 text-fg placeholder:text-subtle transition focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30 disabled:opacity-60"
         />
+      </div>
 
-        <button
-          onClick={importPlaylist}
-          disabled={loading || !spotifyUrl.trim()}
-          className="w-full mt-4 px-4 py-3 bg-green-600 hover:bg-green-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded-lg font-medium transition"
+      <Button
+        onClick={importPlaylist}
+        disabled={loading || !spotifyUrl.trim()}
+        className="mt-4 w-full"
+      >
+        {loading && <LoaderCircle className="size-4 animate-spin" />}
+        {loading ? "Importing playlist…" : "Import playlist"}
+      </Button>
+
+      {message && (
+        <div
+          role="status"
+          className={`mt-5 flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm ${
+            isSuccess
+              ? "border-success/30 bg-success/10 text-success"
+              : "border-danger/30 bg-danger/10 text-danger"
+          }`}
         >
-          {loading ? "Importing Playlist..." : "Import Playlist"}
-        </button>
-
-        {message && (
-          <div
-            className={`mt-5 p-4 rounded-lg ${
-              message.toLowerCase().includes("successfully")
-                ? "bg-green-900/30 border border-green-700 text-green-300"
-                : "bg-gray-700 border border-gray-600 text-gray-200"
-            }`}
-          >
-            {message}
-          </div>
-        )}
-
-        <div className="mt-6 pt-5 border-t border-gray-700">
-          <p className="text-sm text-gray-400">
-            <strong className="text-gray-300">
-              How to get your playlist link:
-            </strong>
-          </p>
-
-          <ol className="mt-2 text-sm text-gray-400 space-y-1">
-            <li>1. Open Spotify.</li>
-            <li>2. Open the playlist you want to import.</li>
-            <li>3. Click the three dots (•••).</li>
-            <li>4. Choose Share → Copy link to playlist.</li>
-            <li>5. Paste the link above.</li>
-          </ol>
+          {isSuccess ? (
+            <Check className="mt-0.5 size-4 shrink-0" />
+          ) : (
+            <CircleAlert className="mt-0.5 size-4 shrink-0" />
+          )}
+          {message}
         </div>
+      )}
+
+      <div className="mt-8 border-t border-line pt-6">
+        <p className="text-sm font-semibold text-fg">
+          How to get your playlist link
+        </p>
+        <ol className="mt-3 space-y-2 text-sm text-muted">
+          {[
+            "Open Spotify.",
+            "Open the playlist you want to import.",
+            "Click the three dots (•••).",
+            "Choose Share → Copy link to playlist.",
+            "Paste the link above.",
+          ].map((step, i) => (
+            <li key={step} className="flex gap-3">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-elevated text-xs font-semibold text-fg">
+                {i + 1}
+              </span>
+              {step}
+            </li>
+          ))}
+        </ol>
       </div>
     </div>
   );

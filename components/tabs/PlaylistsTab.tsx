@@ -1,114 +1,88 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Playlist, Track } from "@/types";
+import Link from "next/link";
+import { CircleAlert, ListMusic } from "lucide-react";
+import MediaCard, { CardGrid } from "../MediaCard";
+import {
+  Button,
+  CardGridSkeleton,
+  EmptyState,
+  buttonClass,
+} from "../ui/primitives";
+import { playCollection } from "../playback";
 import { musicService } from "@/services/musicService";
-import TrackListItem from "../TrackListItem";
+import { useLoad } from "@/hooks/useLoad";
+import type { AudioPlayerApi } from "@/hooks/useAudioPlayer";
+import type { Playlist } from "@/types";
 
 interface PlaylistsTabProps {
-  audioPlayer: any;
+  audioPlayer: AudioPlayerApi;
+  onOpen: (playlist: Playlist) => void;
 }
 
-export default function PlaylistsTab({ audioPlayer }: PlaylistsTabProps) {
-  const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(
-    null,
+export default function PlaylistsTab({ audioPlayer, onOpen }: PlaylistsTabProps) {
+  const { data, error, loading, reload } = useLoad(() =>
+    musicService.getPlaylists(),
   );
-  const [playlistTracks, setPlaylistTracks] = useState<Track[]>([]);
 
-  useEffect(() => {
-    const userId = localStorage.getItem("currentUserId");
-    musicService.getPlaylists(userId || undefined).then(setPlaylists);
-  }, []);
-
-  const handlePlaylistClick = async (playlistId: string) => {
-    if (selectedPlaylistId === playlistId) {
-      setSelectedPlaylistId(null);
-      setPlaylistTracks([]);
-    } else {
-      setSelectedPlaylistId(playlistId);
-      const tracks = await musicService.getPlaylistTracks(playlistId);
-      setPlaylistTracks(tracks);
+  const playPlaylist = async (playlist: Playlist) => {
+    try {
+      const tracks = await musicService.getPlaylistTracks(playlist.id);
+      if (!playCollection(audioPlayer, tracks)) onOpen(playlist);
+    } catch {
+      onOpen(playlist);
     }
   };
 
-  if (selectedPlaylistId) {
-    const selectedPlaylist = playlists.find((p) => p.id === selectedPlaylistId);
+  if (loading) return <CardGridSkeleton />;
+
+  if (error) {
     return (
-      <div className="overflow-auto h-full p-8">
-        <button
-          onClick={() => {
-            setSelectedPlaylistId(null);
-            setPlaylistTracks([]);
-          }}
-          className="text-blue-400 hover:text-blue-300 mb-4 flex items-center space-x-2"
-        >
-          <span>←</span>
-          <span>Back to Playlists</span>
-        </button>
+      <EmptyState
+        tone="error"
+        icon={<CircleAlert className="size-5" />}
+        title="Couldn't load your playlists"
+        description={`${error}. Is the backend running on port 3001?`}
+        action={
+          <Button variant="secondary" onClick={reload}>
+            Try again
+          </Button>
+        }
+      />
+    );
+  }
 
-        <div className="mb-8">
-          <div className="flex items-start space-x-6">
-            <div className="w-40 h-40 bg-gradient-to-br from-purple-600 to-blue-600 rounded-lg flex items-center justify-center flex-shrink-0">
-              <span className="text-6xl">📋</span>
-            </div>
-            <div>
-              <h1 className="text-4xl font-bold mb-2">
-                {selectedPlaylist?.name}
-              </h1>
-              <p className="text-gray-400 mb-4">
-                {selectedPlaylist?.description}
-              </p>
-              <p className="text-sm text-gray-500">
-                {playlistTracks.length} tracks
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          {playlistTracks.length > 0 ? (
-            playlistTracks.map((track, index) => (
-              <TrackListItem
-                key={track.id}
-                track={track}
-                index={index}
-                isPlaying={audioPlayer.isPlaying}
-                isCurrentTrack={audioPlayer.currentTrack?.id === track.id}
-                onPlay={() => audioPlayer.play(track, playlistTracks)}
-              />
-            ))
-          ) : (
-            <p className="text-gray-400 text-center py-8">
-              No tracks in this playlist
-            </p>
-          )}
-        </div>
-      </div>
+  if (!data?.length) {
+    return (
+      <EmptyState
+        icon={<ListMusic className="size-5" />}
+        title="No playlists yet"
+        description="Import one of your Spotify playlists to get started."
+        action={
+          <Link href="/import" className={buttonClass("primary")}>
+            Import a playlist
+          </Link>
+        }
+      />
     );
   }
 
   return (
-    <div className="overflow-auto h-full p-8">
-      <h2 className="text-3xl font-bold mb-6">Playlists</h2>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {playlists.map((playlist) => (
-          <button
-            key={playlist.id}
-            onClick={() => handlePlaylistClick(playlist.id)}
-            className="bg-gray-800 border border-gray-700 rounded-lg p-4 hover:border-purple-500 hover:bg-gray-700 transition text-left"
-          >
-            <div className="w-full h-32 bg-gradient-to-br from-purple-600 to-blue-600 rounded-lg mb-4 flex items-center justify-center">
-              <span className="text-4xl">📋</span>
-            </div>
-            <h3 className="font-semibold text-lg">{playlist.name}</h3>
-            <p className="text-sm text-gray-400 mt-2">{playlist.description}</p>
-            <p className="text-xs text-gray-500 mt-3">
-              {playlist.tracks} tracks
-            </p>
-          </button>
-        ))}
-      </div>
-    </div>
+    <CardGrid>
+      {data.map((playlist) => (
+        <MediaCard
+          key={playlist.id}
+          title={playlist.name}
+          subtitle={
+            playlist.description ||
+            `${playlist.tracks} ${playlist.tracks === 1 ? "track" : "tracks"}`
+          }
+          image={playlist.image}
+          seed={playlist.name}
+          onOpen={() => onOpen(playlist)}
+          onPlay={playlist.tracks > 0 ? () => playPlaylist(playlist) : undefined}
+        />
+      ))}
+    </CardGrid>
   );
 }

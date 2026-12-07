@@ -1,33 +1,56 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Artist } from "@/types";
+import { CircleAlert, MicVocal } from "lucide-react";
+import MediaCard, { CardGrid } from "../MediaCard";
+import { Button, CardGridSkeleton, EmptyState } from "../ui/primitives";
 import { musicService } from "@/services/musicService";
+import { useLoad } from "@/hooks/useLoad";
 
 export default function ArtistsTab() {
-  const [artists, setArtists] = useState<Artist[]>([]);
+  const { data, error, loading, reload } = useLoad(() =>
+    musicService.getArtists(),
+  );
 
-  useEffect(() => {
-    musicService.getArtists().then(setArtists);
-  }, []);
+  if (loading) return <CardGridSkeleton />;
+
+  if (error) {
+    return (
+      <EmptyState
+        tone="error"
+        icon={<CircleAlert className="size-5" />}
+        title="Couldn't load artists"
+        description={error}
+        action={
+          <Button variant="secondary" onClick={reload}>
+            Try again
+          </Button>
+        }
+      />
+    );
+  }
+
+  if (!data?.length) {
+    return (
+      <EmptyState
+        icon={<MicVocal className="size-5" />}
+        title="No artists yet"
+        description="Artists will appear here as your library grows."
+      />
+    );
+  }
 
   return (
-    <div className="overflow-auto h-full p-8">
-      <h2 className="text-3xl font-bold mb-6">Artists</h2>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {artists.map((artist) => (
-          <div
-            key={artist.id}
-            className="bg-gray-800 border border-gray-700 rounded-lg p-4 hover:border-purple-500 transition"
-          >
-            <div className="w-full h-32 bg-gradient-to-br from-purple-600 to-pink-600 rounded-lg mb-4 flex items-center justify-center">
-              <span className="text-4xl">🎤</span>
-            </div>
-            <h3 className="font-semibold text-lg">{artist.name}</h3>
-            <p className="text-xs text-gray-500 mt-3">{artist.albums} albums</p>
-          </div>
-        ))}
-      </div>
-    </div>
+    <CardGrid>
+      {data.map((artist) => (
+        <MediaCard
+          key={artist.id}
+          title={artist.name}
+          subtitle="Artist"
+          image={artist.image}
+          seed={artist.name}
+          shape="circle"
+        />
+      ))}
+    </CardGrid>
   );
 }

@@ -9,6 +9,7 @@ export interface Playlist {
   name: string;
   description: string;
   tracks: number;
+  image?: string;
 }
 
 export interface Album {
@@ -16,18 +17,24 @@ export interface Album {
   title: string;
   artist: string;
   tracks: number;
+  image?: string;
 }
 
 export interface Track {
   id: string;
   name: string;
   artist: string;
+  /** Seconds */
   duration: number;
+  /** Playable audio URL, if any */
   url?: string;
+  album?: string;
+  image?: string;
 }
 
 export interface Artist {
   id: string;
   name: string;
   albums: number;
+  image?: string;
 }

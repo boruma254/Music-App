@@ -1,5 +1,6 @@
 require("dotenv").config();
 const mongoose = require("mongoose");
+const bcrypt = require("bcryptjs");
 const connectDB = require("./db");
 const { User, Track, Album, Artist, Playlist } = require("./models");
 
@@ -95,7 +96,7 @@ const seedDatabase = async () => {
         title: "Sample Track 1",
         artist: "Sample Artist",
         album: "Sample Album",
-        duration: 300,
+        duration: 300000, // ms
         url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
         previewUrl:
           "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
@@ -107,7 +108,7 @@ const seedDatabase = async () => {
         title: "Sample Track 2",
         artist: "Sample Artist",
         album: "Sample Album",
-        duration: 285,
+        duration: 285000, // ms
         url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3",
         previewUrl:
           "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3",
@@ -119,7 +120,7 @@ const seedDatabase = async () => {
         title: "Sample Track 3",
         artist: "Sample Artist",
         album: "Sample Album",
-        duration: 320,
+        duration: 320000, // ms
         url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3",
         previewUrl:
           "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3",
@@ -131,7 +132,7 @@ const seedDatabase = async () => {
         title: "Sample Track 4",
         artist: "Sample Artist",
         album: "Sample Album",
-        duration: 260,
+        duration: 260000, // ms
         url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3",
         previewUrl:
           "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3",
@@ -143,7 +144,7 @@ const seedDatabase = async () => {
         title: "Sample Track 5",
         artist: "Sample Artist",
         album: "Sample Album",
-        duration: 240,
+        duration: 240000, // ms
         url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-5.mp3",
         previewUrl:
           "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-5.mp3",
@@ -155,7 +156,7 @@ const seedDatabase = async () => {
         title: "Sample Track 6",
         artist: "Sample Artist",
         album: "Sample Album",
-        duration: 210,
+        duration: 210000, // ms
         url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-6.mp3",
         previewUrl:
           "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-6.mp3",
@@ -167,18 +168,18 @@ const seedDatabase = async () => {
 
     console.log("✅ Created 6 tracks");
 
-    // Create users
+    // Create users (passwords are hashed, matching what /api/auth/login expects)
     const users = await User.insertMany([
       {
         email: "demo@example.com",
         name: "Demo User",
-        password: "demo123",
+        password: await bcrypt.hash("demo123", 10),
         favoriteTrackIds: [tracks[0]._id, tracks[1]._id],
       },
       {
         email: "test@example.com",
         name: "Test User",
-        password: "test123",
+        password: await bcrypt.hash("test123", 10),
         favoriteTrackIds: [tracks[2]._id, tracks[3]._id],
       },
     ]);

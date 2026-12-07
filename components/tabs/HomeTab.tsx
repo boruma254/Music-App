@@ -1,302 +1,273 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { ArrowRight, CircleAlert, ListMusic } from "lucide-react";
 import { Playlist, Track } from "@/types";
 import { musicService } from "@/services/musicService";
 import { spotifyService } from "@/services/spotifyService";
-import TrackListItem from "../TrackListItem";
+import MediaCard, { CardGrid } from "../MediaCard";
+import PlaylistDetail from "../PlaylistDetail";
+import TrackList from "../TrackList";
+import {
+  Button,
+  CardGridSkeleton,
+  EmptyState,
+  Skeleton,
+  TrackListSkeleton,
+  buttonClass,
+} from "../ui/primitives";
+import { playCollection } from "../playback";
+import type { TabId } from "../navigation";
+import type { AudioPlayerApi } from "@/hooks/useAudioPlayer";
+import { useLoad } from "@/hooks/useLoad";
 
 interface HomeTabProps {
-  audioPlayer: any;
+  audioPlayer: AudioPlayerApi;
+  userName: string;
+  onNavigate: (tab: TabId) => void;
 }
 
-export default function HomeTab({ audioPlayer }: HomeTabProps) {
+function greeting(date = new Date()) {
+  const hour = date.getHours();
+  if (hour < 5) return "Good night";
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  if (hour < 22) return "Good evening";
+  return "Good night";
+}
+
+// The backend returns normalized Spotify tracks:
+// { id, name, artists[], album: { name, image }, durationMs, spotifyUrl, previewUrl }
+function fromSpotifyTrack(t: any): Track {
+  return {
+    id: t.id,
+    name: t.name,
+    artist:
+      t.artists
+        ?.map((a: any) => a.name)
+        .filter(Boolean)
+        .join(", ") || "Unknown Artist",
+    duration: Math.floor((t.durationMs || 0) / 1000),
+    // Spotify only exposes playable audio as 30s previews, and it no longer
+    // returns them for newer apps, so this is often undefined.
+    url: t.previewUrl || undefined,
+    album: t.album?.name || undefined,
+    image: t.album?.image || undefined,
+  };
+}
+
+const PLAYLIST_SHELF_SIZE = 10;
+const SONG_SHELF_SIZE = 8;
+
+export default function HomeTab({
+  audioPlayer,
+  userName,
+  onNavigate,
+}: HomeTabProps) {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(
-    null,
-  );
-  const [tracks, setTracks] = useState<Track[]>([]);
   const [isSpotifyMode, setIsSpotifyMode] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [openPlaylist, setOpenPlaylist] = useState<Playlist | null>(null);
+  const songs = useLoad(() => musicService.getTracks());
 
   useEffect(() => {
     loadPlaylists();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const loadLocalPlaylists = async () => {
+    setIsSpotifyMode(false);
+    setPlaylists(await musicService.getPlaylists());
+  };
 
   const loadPlaylists = async () => {
     setLoading(true);
+    setError(null);
 
     try {
       const spotifyToken = spotifyService.getStoredAccessToken();
 
-      // Spotify mode
       if (spotifyToken) {
-        setIsSpotifyMode(true);
-
-        const spotifyPlaylists = await spotifyService.getPlaylists(
-          spotifyToken,
-          50,
-        );
-
-        const formatted: Playlist[] = spotifyPlaylists.map((p: any) => ({
-          id: p.id,
-          name: p.name,
-          description: p.description || "",
-          tracks: p.tracks?.total || 0,
-        }));
-
-        setPlaylists(formatted);
-
-        if (formatted.length > 0) {
-          setSelectedPlaylist(formatted[0]);
-          await loadPlaylistTracks(formatted[0].id, true);
-        } else {
-          setSelectedPlaylist(null);
-          setTracks([]);
+        try {
+          const spotifyPlaylists = await spotifyService.getPlaylists(
+            spotifyToken,
+            50,
+          );
+          setIsSpotifyMode(true);
+          setPlaylists(
+            spotifyPlaylists.map((p: any) => ({
+              id: p.id,
+              name: p.name,
+              description: p.description || "",
+              tracks: p.tracks?.total || 0,
+              image: p.images?.[0]?.url || undefined,
+            })),
+          );
+          return;
+        } catch (err) {
+          // Expired or revoked token: fall back to the local library.
+          console.error("Error loading Spotify playlists:", err);
         }
-
-        return;
       }
 
-      // Local music mode
-      setIsSpotifyMode(false);
-
-      const userId = localStorage.getItem("currentUserId");
-
-      const data = await musicService.getPlaylists(userId || undefined);
-
-      setPlaylists(data);
-
-      if (data.length > 0) {
-        setSelectedPlaylist(data[0]);
-        await loadPlaylistTracks(data[0].id, false);
-      } else {
-        setSelectedPlaylist(null);
-        setTracks([]);
-      }
+      await loadLocalPlaylists();
     } catch (err) {
       console.error("Error loading playlists:", err);
-
-      // Fallback to local music if Spotify fails
-      setIsSpotifyMode(false);
-
-      try {
-        const userId = localStorage.getItem("currentUserId");
-
-        const data = await musicService.getPlaylists(userId || undefined);
-
-        setPlaylists(data);
-
-        if (data.length > 0) {
-          setSelectedPlaylist(data[0]);
-          await loadPlaylistTracks(data[0].id, false);
-        } else {
-          setSelectedPlaylist(null);
-          setTracks([]);
-        }
-      } catch (fallbackError) {
-        console.error(
-          "Error loading local playlists:",
-          fallbackError,
-        );
-
-        setPlaylists([]);
-        setSelectedPlaylist(null);
-        setTracks([]);
-      }
+      setError(err instanceof Error ? err.message : "Something went wrong");
+      setPlaylists([]);
     } finally {
       setLoading(false);
     }
   };
 
-  const loadPlaylistTracks = async (
-    playlistId: string,
-    isSpotify: boolean,
-  ) => {
+  const loadTracks = async (playlist: Playlist): Promise<Track[]> => {
+    if (!isSpotifyMode) return musicService.getPlaylistTracks(playlist.id);
+
+    const spotifyToken = spotifyService.getStoredAccessToken();
+    if (!spotifyToken) return [];
+    const spotifyTracks = await spotifyService.getPlaylistTracks(
+      spotifyToken,
+      playlist.id,
+      50,
+    );
+    return spotifyTracks.filter((t: any) => t?.id).map(fromSpotifyTrack);
+  };
+
+  const playPlaylist = async (playlist: Playlist) => {
     try {
-      if (isSpotify) {
-        const spotifyToken = spotifyService.getStoredAccessToken();
-
-        if (!spotifyToken) {
-          setTracks([]);
-          return;
-        }
-
-        const spotifyTracks = await spotifyService.getPlaylistTracks(
-          spotifyToken,
-          playlistId,
-          50,
-        );
-
-        const formattedTracks: Track[] = spotifyTracks.map((t: any) => ({
-          id: t.track?.id || t.id,
-          name: t.track?.name || t.name,
-          artist:
-            t.track?.artists?.[0]?.name ||
-            t.artist ||
-            "Unknown",
-          duration: Math.floor(
-            (t.track?.duration_ms || t.duration || 0) / 1000,
-          ),
-          url:
-            t.track?.preview_url ||
-            t.preview_url ||
-            t.url,
-        }));
-
-        setTracks(formattedTracks);
-      } else {
-        const data = await musicService.getPlaylistTracks(playlistId);
-
-        setTracks(data);
+      if (!playCollection(audioPlayer, await loadTracks(playlist))) {
+        setOpenPlaylist(playlist);
       }
-    } catch (err) {
-      console.error("Error loading tracks:", err);
-      setTracks([]);
+    } catch {
+      setOpenPlaylist(playlist);
     }
   };
 
-  const handleSelectPlaylist = (playlist: Playlist) => {
-    setSelectedPlaylist(playlist);
-    loadPlaylistTracks(playlist.id, isSpotifyMode);
-  };
-
-  const handlePlayTrack = (track: Track) => {
-    audioPlayer.play(track, tracks);
-  };
-
-  if (loading) {
+  if (openPlaylist) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <div className="text-gray-400">
-          Loading playlists...
-        </div>
-      </div>
+      <PlaylistDetail
+        playlist={openPlaylist}
+        kind={isSpotifyMode ? "Spotify playlist" : "Playlist"}
+        loadTracks={() => loadTracks(openPlaylist)}
+        audioPlayer={audioPlayer}
+        onBack={() => setOpenPlaylist(null)}
+        backLabel="Home"
+      />
     );
   }
 
+  const firstName = userName.split(" ")[0] || userName;
+  const songList = (songs.data ?? []).slice(0, SONG_SHELF_SIZE);
+
   return (
-    <div className="overflow-auto h-full">
-      <div className="p-8">
-
-        {/* Spotify connection indicator */}
-        {isSpotifyMode && (
-          <div className="mb-4 p-3 bg-green-900/30 border border-green-700 rounded-lg flex items-center gap-2">
-            <svg
-              className="w-5 h-5 text-green-500"
-              fill="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.42 1.56-.299.421-1.02.599-1.56.3z" />
-            </svg>
-
-            <span className="text-sm text-green-400">
+    <div className="space-y-12">
+      {/* Greeting */}
+      <header>
+        <h1 className="text-3xl font-bold tracking-tight text-fg md:text-4xl">
+          {greeting()}, {firstName}
+        </h1>
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+          {loading ? (
+            <Skeleton className="h-6 w-40 rounded-full" />
+          ) : isSpotifyMode ? (
+            <span className="inline-flex items-center gap-2 rounded-full bg-success/10 px-3 py-1 font-medium text-success">
+              <span className="size-1.5 rounded-full bg-success" />
               Connected to Spotify
             </span>
-          </div>
+          ) : (
+            <>
+              <span className="text-muted">Showing your local library.</span>
+              <button
+                onClick={() => onNavigate("settings")}
+                className="font-medium text-accent-text hover:underline"
+              >
+                Connect Spotify
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {/* Playlists */}
+      <section>
+        <div className="mb-4 flex items-end justify-between gap-4">
+          <h2 className="text-xl font-bold tracking-tight text-fg">
+            {isSpotifyMode ? "Your Spotify playlists" : "Your playlists"}
+          </h2>
+          {!isSpotifyMode && playlists.length > 0 && (
+            <button
+              onClick={() => onNavigate("library")}
+              className="inline-flex items-center gap-1 text-sm font-medium text-muted transition hover:text-fg"
+            >
+              Show all <ArrowRight className="size-4" />
+            </button>
+          )}
+        </div>
+
+        {loading ? (
+          <CardGridSkeleton count={5} />
+        ) : error ? (
+          <EmptyState
+            tone="error"
+            icon={<CircleAlert className="size-5" />}
+            title="Couldn't load your playlists"
+            description={`${error}. Is the backend running on port 3001?`}
+            action={
+              <Button variant="secondary" onClick={loadPlaylists}>
+                Try again
+              </Button>
+            }
+          />
+        ) : playlists.length === 0 ? (
+          <EmptyState
+            icon={<ListMusic className="size-5" />}
+            title="No playlists yet"
+            description="Import a Spotify playlist and it will show up here."
+            action={
+              <Link href="/import" className={buttonClass("primary")}>
+                Import a playlist
+              </Link>
+            }
+          />
+        ) : (
+          <CardGrid>
+            {playlists.slice(0, PLAYLIST_SHELF_SIZE).map((playlist) => (
+              <MediaCard
+                key={playlist.id}
+                title={playlist.name}
+                subtitle={`${playlist.tracks} ${playlist.tracks === 1 ? "track" : "tracks"}`}
+                image={playlist.image}
+                seed={playlist.name}
+                onOpen={() => setOpenPlaylist(playlist)}
+                onPlay={
+                  playlist.tracks > 0 ? () => playPlaylist(playlist) : undefined
+                }
+              />
+            ))}
+          </CardGrid>
         )}
+      </section>
 
-        {/* Playlists */}
-        <section className="mb-12">
-          <h2 className="text-3xl font-bold mb-6">
-            {isSpotifyMode
-              ? "Your Spotify Playlists"
-              : "Last Updated Playlists"}
-          </h2>
-
-          {playlists.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {playlists.map((playlist) => (
-                <div
-                  key={playlist.id}
-                  onClick={() =>
-                    handleSelectPlaylist(playlist)
-                  }
-                  className={`p-4 rounded-lg border transition cursor-pointer ${
-                    selectedPlaylist?.id === playlist.id
-                      ? "bg-gradient-to-br from-purple-600 to-blue-600 border-purple-400"
-                      : "bg-gray-800 border-gray-700 hover:border-purple-500"
-                  }`}
-                >
-                  <h3 className="font-semibold text-lg">
-                    {playlist.name}
-                  </h3>
-
-                  <p className="text-sm text-gray-300 mt-1">
-                    {playlist.description}
-                  </p>
-
-                  <p className="text-xs text-gray-400 mt-2">
-                    {playlist.tracks} tracks
-                  </p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="bg-gray-800 border border-gray-700 rounded-lg p-6">
-              <p className="text-gray-400">
-                No playlists available.
-              </p>
-            </div>
-          )}
-        </section>
-
-        {/* Now Playing */}
+      {/* Songs */}
+      {!isSpotifyMode && (songs.loading || songList.length > 0) && (
         <section>
-          <h2 className="text-3xl font-bold mb-6">
-            Now Playing
+          <h2 className="mb-4 text-xl font-bold tracking-tight text-fg">
+            Songs in your library
           </h2>
-
-          {selectedPlaylist ? (
-            <div className="bg-gray-800 border border-gray-700 rounded-lg p-6">
-              <div className="mb-6">
-                <h3 className="text-2xl font-bold mb-2">
-                  {selectedPlaylist.name}
-                </h3>
-
-                <p className="text-gray-400">
-                  {selectedPlaylist.description}
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <h4 className="text-lg font-semibold mb-4">
-                  Track List
-                </h4>
-
-                {tracks.length > 0 ? (
-                  <div className="space-y-2 max-h-64 overflow-y-auto">
-                    {tracks.map((track, index) => (
-                      <TrackListItem
-                        key={track.id}
-                        track={track}
-                        index={index}
-                        isPlaying={audioPlayer.isPlaying}
-                        isCurrentTrack={
-                          audioPlayer.currentTrack?.id ===
-                          track.id
-                        }
-                        onPlay={() =>
-                          handlePlayTrack(track)
-                        }
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-gray-400">
-                    No tracks available
-                  </p>
-                )}
-              </div>
-            </div>
+          {songs.loading ? (
+            <TrackListSkeleton rows={4} />
           ) : (
-            <p className="text-gray-400">
-              Select a playlist to view tracks
-            </p>
+            <TrackList
+              tracks={songList}
+              currentTrackId={audioPlayer.currentTrack?.id}
+              isPlaying={audioPlayer.isPlaying}
+              onPlay={(track) => audioPlayer.play(track, songList)}
+            />
           )}
         </section>
-      </div>
+      )}
     </div>
   );
 }
